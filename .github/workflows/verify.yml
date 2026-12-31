@@ -22,12 +22,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check that this is a plain version bump with matching checksums
+      - name: Verify formula or cask version and release checksums
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.github/verify_formula.py?ref=main" > "$RUNNER_TEMP/verify_formula.py"
-          python3 -I "$RUNNER_TEMP/verify_formula.py"
+          trusted=$(mktemp -d "$RUNNER_TEMP/tap.XXXXXXXX")
+          mkdir -p "$trusted/.github" "$trusted/Casks"
+          for path in .github/verify_formula.py .github/test_terminal_cask.py Casks/ultra-terminal.rb; do
+            gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$BASE_SHA" > "$trusted/$path"
+          done
+          python3 -I -m unittest discover -s "$trusted/.github" -p test_terminal_cask.py
+          python3 -I "$trusted/.github/verify_formula.py"

@@ -1,6 +1,6 @@
 """Decides whether a pull request to this tap may merge.
 
-A formula is Ruby that runs on the machine of everyone who installs it, so
+A formula or cask is Ruby that runs on the machine of everyone who installs it, so
 a change is only let through when it is a plain version bump: the formula
 on main with a higher version and new checksums, and nothing else. Every
 file the formula names is then downloaded and its checksum compared.
@@ -20,7 +20,9 @@ import urllib.request
 API = "https://api.github.com"
 OWNER = "ultradotdev"
 FORMULA = re.compile(r"Formula/([a-z][a-z0-9-]*)\.rb")
-VERSION = re.compile(r'^  version "(\d+)\.(\d+)\.(\d+)"$', re.MULTILINE)
+TERMINAL = "Casks/ultra-terminal.rb"
+TERMINAL_URL = "https://github.com/ultradotdev/ultra-terminal/releases/download/v#{version}/Ultra-Terminal-#{version}-arm64.dmg"
+VERSION = re.compile(r'^  version "(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"$', re.MULTILINE)
 SHA = re.compile(r'sha256 "[0-9a-f]{64}"')
 PAIR = re.compile(r'^ +url "([^"\n]*)"\n +sha256 "([0-9a-f]{64})"$', re.MULTILINE)
 FORMULA_LIMIT = 64 * 1024
@@ -80,10 +82,24 @@ def sha256_of(url):
 def judge(path, before, after, download=sha256_of):
     """Raises Refused unless `after` is `before` with a higher version and
     checksums that match what its addresses serve."""
-    name = FORMULA.fullmatch(path).group(1)
     old, new = version_of(before, f"{path} on main"), version_of(after, path)
     if new <= old:
         raise Refused(f"{path}: version {'.'.join(map(str, new))} is not higher than {'.'.join(map(str, old))} on main")
+    if path == TERMINAL:
+        # Compare every byte except the two fixed data lines. Never evaluate PR Ruby.
+        checksum = re.compile(r'^  sha256 "([0-9a-f]{64})"$', re.MULTILINE)
+        def cask_shape(text):
+            return checksum.sub("SHA256", VERSION.sub("VERSION", text))
+        if (len(checksum.findall(before)) != 1 or len(checksum.findall(after)) != 1
+                or cask_shape(before) != cask_shape(after)
+                or after.splitlines().count(f'  url "{TERMINAL_URL}"') != 1):
+            raise Refused(f"{path}: only the approved cask version and checksum may change")
+        url = TERMINAL_URL.replace("#{version}", ".".join(map(str, new)))
+        if download(url) != checksum.search(after).group(1):
+            raise Refused(f"{path}: release DMG checksum mismatch")
+        print(f"ok  {url}")
+        return
+    name = FORMULA.fullmatch(path).group(1)
     if shape(before, old) != shape(after, new):
         raise Refused(f"{path}: something other than the version and the checksums differs from main")
     dotted = ".".join(map(str, new))
@@ -104,17 +120,17 @@ def judge(path, before, after, download=sha256_of):
 
 def changes(base, head):
     """Paths that differ between two listings, refusing anything that is
-    not an existing formula kept as an ordinary file."""
+    not an approved existing package kept as an ordinary file."""
     changed = sorted(path for path in base.keys() | head.keys() if base.get(path) != head.get(path))
     if not changed:
         raise Refused("this pull request changes nothing")
     for path in changed:
-        if not FORMULA.fullmatch(path):
-            raise Refused(f"{path}: only formulas may change in a pull request; anything else needs the owner")
+        if path != TERMINAL and not FORMULA.fullmatch(path):
+            raise Refused(f"{path}: only approved formulas and the Ultra Terminal cask may change; anything else needs the owner")
         if path not in base or path not in head:
-            raise Refused(f"{path}: adding or removing a formula needs the owner")
+            raise Refused(f"{path}: adding or removing a package needs the owner")
         if (base[path][0], base[path][1]) != ("100644", "blob") or (head[path][0], head[path][1]) != ("100644", "blob"):
-            raise Refused(f"{path}: a formula must stay an ordinary file")
+            raise Refused(f"{path}: a package must stay an ordinary file")
     return changed
 
 
