@@ -1,6 +1,6 @@
 cask "ultra-terminal" do
-  version "0.5.2"
-  sha256 "3a33e6fc4175cb4d2fba12224667da4cec2366a2595f61f9394268752413101a"
+  version "0.6.0"
+  sha256 "71544d1b847d5af060a086233297da5bb19d84ade21b99749d3cd02f037ce7a1"
 
   url "https://github.com/ultradotdev/ultra-terminal/releases/download/v#{version}/Ultra-Terminal-#{version}-arm64.dmg"
   name "Ultra Terminal"
